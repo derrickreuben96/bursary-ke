@@ -126,6 +126,9 @@ Deno.serve(async (req) => {
 
     if (advertError || !advert) throw new Error("Advert not found");
 
+    // Commissioners decide only on applications from their own ward.
+    let scopedWard: string | null = null;
+
     // Jurisdiction enforcement: non-admin, non-service callers must match advert's ward/county
     if (!authResult.isServiceRole && authResult.role !== 'admin' && authResult.user) {
       const { data: profile } = await supabaseAdmin
@@ -136,7 +139,8 @@ Deno.serve(async (req) => {
       const wardMatches = advert.ward && profile?.assigned_ward && advert.ward === profile.assigned_ward;
       const countyMatches = advert.county && profile?.assigned_county && advert.county === profile.assigned_county;
       // If advert is ward-specific, require ward match; else require county match
-      const allowed = advert.ward ? wardMatches : countyMatches;
+      const allowed = !!profile?.assigned_ward && (advert.ward ? wardMatches : countyMatches);
+      scopedWard = profile?.assigned_ward ?? null;
       if (!allowed) {
         return new Response(
           JSON.stringify({ error: 'Forbidden – outside your jurisdiction' }),
@@ -155,12 +159,14 @@ Deno.serve(async (req) => {
     }
 
     // Get pending applications
-    const { data: applications, error: appError } = await supabaseAdmin
+    let pendingQuery = supabaseAdmin
       .from("bursary_applications")
       .select("*")
       .eq("parent_county", advert.county)
       .eq("status", "received")
-      .eq("is_duplicate", false)
+      .eq("is_duplicate", false);
+    if (scopedWard) pendingQuery = pendingQuery.eq("parent_ward", scopedWard);
+    const { data: applications, error: appError } = await pendingQuery
       .order("poverty_score", { ascending: false });
 
     if (appError) throw appError;
@@ -196,12 +202,14 @@ Deno.serve(async (req) => {
     }
 
     // Step 2: Get valid (non-duplicate) applications
-    const { data: validApps } = await supabaseAdmin
+    let validQuery = supabaseAdmin
       .from("bursary_applications")
       .select("*")
       .eq("parent_county", advert.county)
       .eq("status", "received")
-      .eq("is_duplicate", false)
+      .eq("is_duplicate", false);
+    if (scopedWard) validQuery = validQuery.eq("parent_ward", scopedWard);
+    const { data: validApps } = await validQuery
       .order("poverty_score", { ascending: false });
 
     if (!validApps || validApps.length === 0) {

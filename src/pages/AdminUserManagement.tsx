@@ -44,11 +44,26 @@ function sanitizeForEmail(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
 }
 
+interface Credential { email: string; password: string }
+
+/** Saves one-time login details as a file the admin can hand over securely. */
+function downloadCredentials(rows: Credential[], label: string) {
+  if (rows.length === 0) return;
+  const csv = ["email,password", ...rows.map(r => `${r.email},${r.password}`)].join("\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `bursary-ke-${label}-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function AdminUserManagement() {
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [isBulkCreating, setIsBulkCreating] = useState(false);
+  const [isSecuring, setIsSecuring] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [editingUser, setEditingUser] = useState<ManagedUser | null>(null);
@@ -142,11 +157,11 @@ export default function AdminUserManagement() {
   };
 
   const handleBulkCreate = async () => {
-    if (!confirm("This will create commissioner accounts for all wards and treasury accounts for all counties. Existing accounts will be skipped. Continue?")) return;
+    if (!confirm("This will create commissioner accounts for all wards and treasury accounts for all counties. Existing accounts will be skipped. Each new account gets its own password, saved to a file you download at the end. Continue?")) return;
 
     setIsBulkCreating(true);
     const accounts: {
-      email: string; password: string; role: string;
+      email: string; role: string;
       displayName: string; assignedCounty: string; assignedWard: string | null;
     }[] = [];
 
@@ -155,7 +170,6 @@ export default function AdminUserManagement() {
       const slug = sanitizeForEmail(countyName);
       accounts.push({
         email: `treasury_${slug}@bursary.go.ke`,
-        password: "123456",
         role: "county_treasury",
         displayName: `Treasury ${countyName}`,
         assignedCounty: countyName,
@@ -169,8 +183,7 @@ export default function AdminUserManagement() {
         const slug = sanitizeForEmail(wardName);
         accounts.push({
           email: `commissioner_${slug}@bursary.go.ke`,
-          password: "123456",
-          role: "county_commissioner",
+            role: "county_commissioner",
           displayName: `Commissioner ${wardName}`,
           assignedCounty: countyName,
           assignedWard: wardName,
@@ -182,6 +195,7 @@ export default function AdminUserManagement() {
     const batchSize = 20;
     let totalCreated = 0;
     let totalSkipped = 0;
+    const newCredentials: Credential[] = [];
 
     for (let i = 0; i < accounts.length; i += batchSize) {
       const batch = accounts.slice(i, i + batchSize);
@@ -190,6 +204,7 @@ export default function AdminUserManagement() {
       });
       if (data?.created) totalCreated += data.created;
       if (data?.skipped) totalSkipped += data.skipped;
+      if (Array.isArray(data?.credentials)) newCredentials.push(...data.credentials);
       if (error) {
         toast({ title: "Batch error", description: error.message, variant: "destructive" });
       }
@@ -199,8 +214,38 @@ export default function AdminUserManagement() {
       title: "Bulk Creation Complete",
       description: `Created: ${totalCreated}, Skipped (existing): ${totalSkipped} out of ${accounts.length} total`,
     });
+    downloadCredentials(newCredentials, "new-accounts");
     fetchUsers();
     setIsBulkCreating(false);
+  };
+
+  // Finds accounts still using the old shared default password and replaces it.
+  const handleSecureDefaultPasswords = async () => {
+    if (!confirm("This checks every commissioner and treasury account. Any account still using the old shared default password gets a new unique password, and the old one stops working at once. You will download a file with the new passwords to hand over. Continue?")) return;
+
+    setIsSecuring(true);
+    const ids = users.filter(u => u.role !== "admin").map(u => u.user_id);
+    const rotated: Credential[] = [];
+    let stoppedEarly = false;
+
+    for (let i = 0; i < ids.length; i += 20) {
+      const { data, error } = await supabase.functions.invoke("manage-users", {
+        body: { action: "rotate_default_passwords", userIds: ids.slice(i, i + 20) },
+      });
+      if (Array.isArray(data?.credentials)) rotated.push(...data.credentials);
+      if (error || data?.error || data?.rateLimited) { stoppedEarly = true; break; }
+    }
+
+    downloadCredentials(rotated, "replaced-passwords");
+    toast({
+      title: stoppedEarly ? "Stopped before finishing" : "Accounts secured",
+      description: stoppedEarly
+        ? `${rotated.length} password(s) replaced so far. Wait a few minutes, then run this again to check the rest.`
+        : `${rotated.length} account(s) were using the default password and now have a new one.`,
+      variant: stoppedEarly ? "destructive" : "default",
+    });
+    fetchUsers();
+    setIsSecuring(false);
   };
 
   const handleDeleteUser = async (userId: string, userEmail: string) => {
@@ -217,7 +262,7 @@ export default function AdminUserManagement() {
   };
 
   const handleResetPassword = async (userId: string, userEmail: string) => {
-    const newPw = prompt(`Enter new password for ${userEmail}:`, "123456");
+    const newPw = prompt(`Enter new password for ${userEmail} (at least 10 characters, not numbers only):`);
     if (!newPw) return;
     const { data, error } = await supabase.functions.invoke("manage-users", {
       body: { action: "reset_password", userId, newPassword: newPw },
@@ -261,6 +306,10 @@ export default function AdminUserManagement() {
             <Button onClick={handleBulkCreate} disabled={isBulkCreating} variant="secondary">
               {isBulkCreating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Zap className="h-4 w-4 mr-2" />}
               Auto-Create All
+            </Button>
+            <Button onClick={handleSecureDefaultPasswords} disabled={isSecuring || isLoading} variant="outline">
+              {isSecuring ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <KeyRound className="h-4 w-4 mr-2" />}
+              Replace default passwords
             </Button>
             <Button onClick={() => setShowForm(!showForm)}>
               <UserPlus className="h-4 w-4 mr-2" />Create Account
@@ -324,7 +373,7 @@ export default function AdminUserManagement() {
                   <Label>Password *</Label>
                   <div className="relative">
                     <Input type={showPassword ? "text" : "password"} value={password}
-                      onChange={e => setPassword(e.target.value)} placeholder="Minimum 6 characters" required minLength={6} />
+                      onChange={e => setPassword(e.target.value)} placeholder="Minimum 10 characters" required minLength={10} />
                     <Button type="button" variant="ghost" size="sm"
                       className="absolute right-0 top-0 h-full px-3"
                       onClick={() => setShowPassword(!showPassword)}>

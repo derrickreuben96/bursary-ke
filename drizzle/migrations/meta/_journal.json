@@ -8,6 +8,13 @@
       "when": 1791427661422,
       "tag": "0000_guardian_rollback_and_overpaid",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798006899681,
+      "tag": "0001_scope_household_access_and_lock_audit_inserts",
+      "breakpoints": true
     }
   ]
 }

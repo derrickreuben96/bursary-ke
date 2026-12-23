@@ -27,8 +27,16 @@ interface FairnessResult {
   adjustments: string[];
 }
 
-/** Verify caller is admin or service-role */
-async function verifyAuth(req: Request) {
+interface AuthContext {
+  ok: true;
+  isService: boolean;
+  isAdmin: boolean;
+  assignedCounty: string | null;
+  assignedWard: string | null;
+}
+
+/** Verify caller is admin, commissioner or service-role, and resolve their jurisdiction. */
+async function verifyAuth(req: Request): Promise<AuthContext | Response> {
   const authHeader = req.headers.get("Authorization");
   if (!authHeader)
     return new Response(JSON.stringify({ error: "Unauthorized" }), {
@@ -38,7 +46,8 @@ async function verifyAuth(req: Request) {
 
   const token = authHeader.replace("Bearer ", "");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  if (token === serviceKey) return { ok: true };
+  if (token === serviceKey)
+    return { ok: true, isService: true, isAdmin: true, assignedCounty: null, assignedWard: null };
 
   const client = createClient(
     Deno.env.get("SUPABASE_URL")!,
@@ -66,7 +75,29 @@ async function verifyAuth(req: Request) {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
 
-  return { ok: true };
+  const isAdmin = roles.some((r) => r.role === "admin");
+  if (isAdmin)
+    return { ok: true, isService: false, isAdmin: true, assignedCounty: null, assignedWard: null };
+
+  // Commissioners act only inside the ward they are assigned to.
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("assigned_county, assigned_ward")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (!profile?.assigned_county || !profile?.assigned_ward)
+    return new Response(JSON.stringify({ error: "Forbidden – no assigned jurisdiction" }), {
+      status: 403,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+
+  return {
+    ok: true,
+    isService: false,
+    isAdmin: false,
+    assignedCounty: profile.assigned_county,
+    assignedWard: profile.assigned_ward,
+  };
 }
 
 Deno.serve(async (req) => {
@@ -101,18 +132,33 @@ Deno.serve(async (req) => {
       // Run fairness evaluation for all applications linked to an advert's county
       const { data: advert } = await supabaseAdmin
         .from("bursary_adverts")
-        .select("county")
+        .select("county, ward")
         .eq("id", advertId)
         .single();
       if (!advert) throw new Error("Advert not found");
 
+      // Jurisdiction: a commissioner may only evaluate adverts covering their
+      // own ward, and only the applications from that ward.
+      if (!auth.isAdmin) {
+        const inJurisdiction =
+          advert.county === auth.assignedCounty &&
+          (!advert.ward || advert.ward === auth.assignedWard);
+        if (!inJurisdiction)
+          return new Response(JSON.stringify({ error: "Forbidden – outside your jurisdiction" }), {
+            status: 403,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+      }
+
       // Get current pending applications
-      const { data: applications } = await supabaseAdmin
+      let appQuery = supabaseAdmin
         .from("bursary_applications")
         .select("id, parent_national_id, parent_phone, poverty_score, household_dependents")
         .eq("parent_county", advert.county)
         .eq("status", "received")
         .eq("is_duplicate", false);
+      if (!auth.isAdmin) appQuery = appQuery.eq("parent_ward", auth.assignedWard!);
+      const { data: applications } = await appQuery;
 
       if (!applications?.length) {
         return new Response(
@@ -314,6 +360,12 @@ Deno.serve(async (req) => {
     }
 
     if (action === "record_cycle") {
+      // Funding history spans a whole county, so only admins and the system may record it.
+      if (!auth.isAdmin)
+        return new Response(JSON.stringify({ error: "Forbidden – admin only" }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
       // Record completed allocation cycle in history
       const { data: cycle } = await supabaseAdmin
         .from("allocation_cycles")
