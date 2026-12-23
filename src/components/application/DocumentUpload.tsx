@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Upload, X, FileText, CheckCircle2, Loader2, AlertCircle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
+import { uploadApplicantDocument } from "@/lib/uploadApplicantDocument";
 
 interface UploadedDoc {
   name: string;
@@ -22,7 +23,7 @@ interface DocumentUploadProps {
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 const ACCEPTED_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/jpg"];
 
-export function DocumentUpload({ requiredDocs, onDocumentsChange, trackingNumber }: DocumentUploadProps) {
+export function DocumentUpload({ requiredDocs, onDocumentsChange }: DocumentUploadProps) {
   const [uploads, setUploads] = useState<UploadedDoc[]>([]);
   const [uploading, setUploading] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -45,15 +46,7 @@ export function DocumentUpload({ requiredDocs, onDocumentsChange, trackingNumber
 
     setUploading(label);
     try {
-      const prefix = trackingNumber || `temp-${Date.now()}`;
-      const ext = file.name.split(".").pop();
-      const path = `${prefix}/${label.replace(/[^a-zA-Z0-9]/g, "_").toLowerCase()}.${ext}`;
-
-      const { error } = await supabase.storage
-        .from("applicant-documents")
-        .upload(path, file, { upsert: true });
-
-      if (error) throw error;
+      const path = await uploadApplicantDocument(file, { folder: "documents", label });
 
       const newDoc: UploadedDoc = { name: file.name, label, path, size: file.size };
       const updated = [...uploads.filter((u) => u.label !== label), newDoc];

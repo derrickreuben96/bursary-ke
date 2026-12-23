@@ -37,6 +37,17 @@ const Unsubscribe = () => {
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [codeSent, setCodeSent] = useState(false);
+  const [code, setCode] = useState("");
+  const [isVerifying, setIsVerifying] = useState(false);
+
+  // Changing the contact starts over: a code only proves control of the contact it was sent to.
+  const resetVerification = () => {
+    setCodeSent(false);
+    setCode("");
+    setHasSearched(false);
+    setSubscriptions([]);
+  };
   const { toast } = useToast();
 
   const formatPhoneForSearch = (phone: string): string => {
@@ -48,6 +59,9 @@ const Unsubscribe = () => {
     }
     return formatted;
   };
+
+  const contactValue = () =>
+    searchType === "phone" ? formatPhoneForSearch(searchValue) : searchValue.trim().toLowerCase();
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,59 +76,66 @@ const Unsubscribe = () => {
     }
 
     setIsSearching(true);
-    setHasSearched(true);
 
     try {
-      // Use secure edge function instead of direct database query
-      const contactValue = searchType === "phone" 
-        ? formatPhoneForSearch(searchValue) 
-        : searchValue.trim().toLowerCase();
-
       const { data: responseData, error } = await supabase.functions.invoke("manage-subscription", {
-        body: {
-          action: "lookup",
-          contactValue,
-          contactType: searchType,
-        },
+        body: { action: "request_code", contactValue: contactValue(), contactType: searchType },
       });
 
-      if (error) {
-        console.error("[Unsubscribe] Edge function error:", error);
+      if (error || !responseData?.success) {
         toast({
-          title: "Search failed",
-          description: "Unable to find subscriptions. Please try again.",
+          title: "Could not send a code",
+          description: responseData?.error || "Please check the details and try again.",
           variant: "destructive",
         });
         return;
       }
 
-      if (!responseData?.success) {
-        toast({
-          title: "Search failed",
-          description: responseData?.error || "Unable to find subscriptions.",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      const subs = responseData.subscriptions || [];
-      setSubscriptions(subs);
-
-      if (subs.length === 0) {
-        toast({
-          title: "No subscriptions found",
-          description: `No subscriptions found for this ${searchType === "phone" ? "phone number" : "email address"}.`,
-        });
-      }
+      setCodeSent(true);
+      setCode("");
+      setHasSearched(false);
+      setSubscriptions([]);
+      toast({
+        title: "Check your " + (searchType === "phone" ? "phone" : "email"),
+        description: "If this contact has bursary alerts, we have sent it a 6-digit code.",
+      });
     } catch (err) {
       console.error("[Unsubscribe] Unexpected error:", err);
-      toast({
-        title: "Something went wrong",
-        description: "Please try again later.",
-        variant: "destructive",
-      });
+      toast({ title: "Something went wrong", description: "Please try again later.", variant: "destructive" });
     } finally {
       setIsSearching(false);
+    }
+  };
+
+  const handleVerify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(code)) {
+      toast({ title: "Enter the code", description: "The code has 6 digits.", variant: "destructive" });
+      return;
+    }
+
+    setIsVerifying(true);
+    try {
+      const { data: responseData, error } = await supabase.functions.invoke("manage-subscription", {
+        body: { action: "lookup", contactValue: contactValue(), contactType: searchType, code },
+      });
+
+      if (error || !responseData?.success) {
+        toast({
+          title: "Code not accepted",
+          description: responseData?.error || "That code is wrong or has expired. Request a new one.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      setSubscriptions(responseData.subscriptions || []);
+      setHasSearched(true);
+    } catch (err) {
+      console.error("[Unsubscribe] Unexpected error:", err);
+      toast({ title: "Something went wrong", description: "Please try again later.", variant: "destructive" });
+    } finally {
+      setIsVerifying(false);
     }
   };
 
@@ -122,17 +143,13 @@ const Unsubscribe = () => {
     setDeletingId(id);
 
     try {
-      // Use secure edge function for deletion with ownership verification
-      const contactValue = searchType === "phone" 
-        ? formatPhoneForSearch(searchValue) 
-        : searchValue.trim().toLowerCase();
-
       const { data: responseData, error } = await supabase.functions.invoke("manage-subscription", {
         body: {
           action: "delete",
           subscriptionId: id,
-          contactValue,
+          contactValue: contactValue(),
           contactType: searchType,
+          code,
         },
       });
 
@@ -195,7 +212,7 @@ const Unsubscribe = () => {
             <CardHeader>
               <CardTitle className="text-lg">Find Your Subscriptions</CardTitle>
               <CardDescription>
-                Enter the phone number or email you used when subscribing.
+                Enter the phone number or email you used when subscribing. We will send it a code to confirm it is yours.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -206,7 +223,7 @@ const Unsubscribe = () => {
                     type="button"
                     variant={searchType === "phone" ? "default" : "outline"}
                     size="sm"
-                    onClick={() => setSearchType("phone")}
+                    onClick={() => { setSearchType("phone"); resetVerification(); }}
                   >
                     Phone Number
                   </Button>
@@ -214,7 +231,7 @@ const Unsubscribe = () => {
                     type="button"
                     variant={searchType === "email" ? "default" : "outline"}
                     size="sm"
-                    onClick={() => setSearchType("email")}
+                    onClick={() => { setSearchType("email"); resetVerification(); }}
                   >
                     Email Address
                   </Button>
@@ -231,19 +248,46 @@ const Unsubscribe = () => {
                       type={searchType === "phone" ? "tel" : "email"}
                       placeholder={searchType === "phone" ? "0712 345 678" : "you@example.com"}
                       value={searchValue}
-                      onChange={(e) => setSearchValue(e.target.value)}
+                      onChange={(e) => { setSearchValue(e.target.value); if (codeSent) resetVerification(); }}
                       className="flex-1"
                     />
                     <Button type="submit" disabled={isSearching}>
                       {isSearching ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
-                        <Search className="h-4 w-4" />
+                        <>
+                          <Search className="h-4 w-4 mr-1" />
+                          {codeSent ? "Resend code" : "Send code"}
+                        </>
                       )}
                     </Button>
                   </div>
                 </div>
               </form>
+
+              {codeSent && (
+                <form onSubmit={handleVerify} className="space-y-2 mt-6 pt-6 border-t">
+                  <Label htmlFor="verification-code">Verification code</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="verification-code"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      placeholder="6-digit code"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      className="flex-1"
+                    />
+                    <Button type="submit" disabled={isVerifying}>
+                      {isVerifying ? <Loader2 className="h-4 w-4 animate-spin" /> : "Show my subscriptions"}
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    The code expires after 15 minutes. If nothing arrives, this contact may not have any alerts.
+                  </p>
+                </form>
+              )}
             </CardContent>
           </Card>
 

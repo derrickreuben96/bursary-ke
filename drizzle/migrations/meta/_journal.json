@@ -15,6 +15,13 @@
       "when": 1798006899681,
       "tag": "0001_scope_household_access_and_lock_audit_inserts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798009434580,
+      "tag": "0002_bind_assigned_area_lookups_and_add_subscription_codes",
+      "breakpoints": true
     }
   ]
 }

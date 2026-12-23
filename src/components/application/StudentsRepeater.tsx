@@ -1,3 +1,4 @@
+import { uploadApplicantDocument } from "@/lib/uploadApplicantDocument";
 import { useState, useId, useEffect } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -71,13 +72,14 @@ export function StudentsRepeater({ onNext, onBack, defaultType }: Props) {
       return;
     }
     setDvlUploading((p) => ({ ...p, [studentId]: true }));
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const key = `temp-${Date.now()}/ncpwd/${studentId}-${safeName}`;
-    const { error } = await supabase.storage.from("applicant-documents").upload(key, file, { upsert: false });
-    setDvlUploading((p) => ({ ...p, [studentId]: false }));
-    if (error) {
-      toast({ variant: "destructive", title: "Upload failed", description: error.message });
+    let key: string;
+    try {
+      key = await uploadApplicantDocument(file, { folder: "ncpwd", label: "ncpwd_card" });
+    } catch (_e) {
+      toast({ variant: "destructive", title: "Upload failed", description: "Could not upload the card. Please try again." });
       return;
+    } finally {
+      setDvlUploading((p) => ({ ...p, [studentId]: false }));
     }
     update(studentId, { disabilityCardUrl: key });
     toast({ title: "Card uploaded", description: "NCPWD verification document received." });

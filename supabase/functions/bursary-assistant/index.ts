@@ -21,9 +21,11 @@ const RATE_LIMIT_CONFIG = {
 // Input validation schema
 const BursaryAssistantSchema = z.object({
   messages: z.array(z.object({
-    role: z.enum(['user', 'assistant', 'system']),
+    // Callers may only speak as the visitor or replay the assistant's replies.
+    // Instructions for the assistant are set on the server and nowhere else.
+    role: z.enum(['user', 'assistant']),
     content: z.string().max(2000),
-  })).max(50),
+  })).min(1).max(40),
   type: z.enum(['faq', 'form']).optional().default('faq'),
 });
 
@@ -100,6 +102,7 @@ Deno.serve(async (req) => {
           ...messages,
         ],
         stream: true,
+        max_tokens: 800,
       }),
     });
 

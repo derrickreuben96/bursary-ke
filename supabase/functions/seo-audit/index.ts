@@ -5,6 +5,7 @@
 // - Persists every run to seo_audit_results.
 // - Returns 200 (clean) or 409 (regression) so CI can fail the build.
 
+import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
@@ -171,14 +172,41 @@ function isAllowedUrl(raw: string): boolean {
   }
 }
 
+async function isAdminCaller(req: Request): Promise<boolean> {
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!token) return false;
+  const admin = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    { auth: { autoRefreshToken: false, persistSession: false } },
+  );
+  const { data, error } = await admin.auth.getUser(token);
+  if (error || !data?.user) return false;
+  const { data: role } = await admin
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", data.user.id)
+    .eq("role", "admin")
+    .maybeSingle();
+  return !!role;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
   try {
+    // Only the scheduled job or a signed-in admin may run an audit.
+    if (authenticateCronRequest(req) !== null && !(await isAdminCaller(req))) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
-    const url: string = body.url ?? DEFAULT_URL;
-    const source: string = body.source ?? "manual";
+    const url: string = typeof body.url === "string" ? body.url : DEFAULT_URL;
+    const source: string = body.source === "scheduled" ? "scheduled" : "manual";
 
     if (!isAllowedUrl(url)) {
       return new Response(

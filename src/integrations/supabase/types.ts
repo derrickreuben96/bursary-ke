@@ -2072,6 +2072,34 @@ export type Database = {
           },
         ]
       }
+      subscription_verification_codes: {
+        Row: {
+          attempts: number
+          code_hash: string
+          contact_hash: string
+          created_at: string
+          expires_at: string
+          id: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          code_hash: string
+          contact_hash: string
+          created_at?: string
+          expires_at: string
+          id?: string
+        }
+        Update: {
+          attempts?: number
+          code_hash?: string
+          contact_hash?: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+        }
+        Relationships: []
+      }
       suppressed_emails: {
         Row: {
           created_at: string
