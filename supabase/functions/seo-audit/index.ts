@@ -5,6 +5,7 @@
 // - Persists every run to seo_audit_results.
 // - Returns 200 (clean) or 409 (regression) so CI can fail the build.
 
+import { createHash, timingSafeEqual } from "node:crypto";
 import { authenticateCronRequest } from "../_shared/cron-auth.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
@@ -172,6 +173,19 @@ function isAllowedUrl(raw: string): boolean {
   }
 }
 
+function isGitHubActionsCronCaller(req: Request): boolean {
+  const expectedSecret = Deno.env.get("GITHUB_ACTIONS_CRON_SECRET");
+  if (!expectedSecret) return false;
+  const match = /^Bearer ([^\s,]+)$/.exec(
+    req.headers.get("authorization") ?? "",
+  );
+  const token = match?.[1];
+  if (!token) return false;
+  const digest = (value: string) =>
+    createHash("sha256").update(value, "utf8").digest();
+  return timingSafeEqual(digest(token), digest(expectedSecret));
+}
+
 async function isAdminCaller(req: Request): Promise<boolean> {
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!token) return false;
@@ -196,8 +210,12 @@ Deno.serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
   try {
-    // Only the scheduled job or a signed-in admin may run an audit.
-    if (authenticateCronRequest(req) !== null && !(await isAdminCaller(req))) {
+    // Only the scheduled job, GitHub Actions cron, or a signed-in admin may run an audit.
+    const authorized =
+      authenticateCronRequest(req) === null ||
+      isGitHubActionsCronCaller(req) ||
+      (await isAdminCaller(req));
+    if (!authorized) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
