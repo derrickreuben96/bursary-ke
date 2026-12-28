@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
+import { normalisePhone, phoneSpellings } from "./contact.ts";
 import {
   checkRateLimit,
   getClientIp,
@@ -61,12 +62,7 @@ function normaliseContact(value: string, type: "phone" | "email"): string | null
     const email = value.trim().toLowerCase();
     return z.string().email().safeParse(email).success ? email : null;
   }
-  let phone = value.replace(/[\s-]/g, "");
-  if (phone.startsWith("0")) phone = "+254" + phone.substring(1);
-  else if (phone.startsWith("254")) phone = "+" + phone;
-  else if (!phone.startsWith("+")) phone = "+254" + phone;
-  // Digits only after the prefix: nothing that could be read as filter syntax.
-  return /^\+254\d{9}$/.test(phone) ? phone : null;
+  return normalisePhone(value);
 }
 
 async function hmac(secret: string, message: string): Promise<string> {
@@ -146,7 +142,7 @@ Deno.serve(async (req) => {
       return data.contactType === "email"
         ? query.eq("email", contact)
         // Every stored spelling of the same number, passed as values (never as filter text).
-        : query.in("phone", [contact, contact.slice(1), "0" + contact.slice(4)]);
+        : query.in("phone", phoneSpellings(contact));
     };
 
     /** True only when the caller presents the code we sent to this contact. */
@@ -233,7 +229,7 @@ Deno.serve(async (req) => {
           delivered = !mailError && mail?.success === true;
         }
       } catch (e) {
-        console.error("[SUBSCRIPTION] Code delivery error:", (e as Error).message);
+        console.error("[SUBSCRIPTION] Code delivery error:", "delivery_failed");
       }
 
       if (!delivered) {
@@ -284,7 +280,7 @@ Deno.serve(async (req) => {
     }
     return json({ success: true, message: "Subscription deleted successfully" });
   } catch (error) {
-    console.error("[SUBSCRIPTION] Error:", (error as Error)?.message);
+    console.error("[SUBSCRIPTION] Error:", "request_failed");
     return json({ success: false, error: "Something went wrong. Please try again." }, 500);
   }
 });

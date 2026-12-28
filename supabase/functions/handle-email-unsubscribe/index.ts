@@ -95,7 +95,7 @@ Deno.serve(async (req) => {
     .maybeSingle()
 
   if (updateError) {
-    console.error('Failed to mark token as used', { error: updateError.message })
+    console.error('Failed to mark token as used', { error: updateError.code })
     return jsonResponse({ error: 'Failed to process unsubscribe' }, 500)
   }
 
@@ -112,7 +112,7 @@ Deno.serve(async (req) => {
     )
 
   if (suppressError) {
-    console.error('Failed to suppress email', { error: suppressError.message })
+    console.error('Failed to suppress email', { error: suppressError.code })
     return jsonResponse({ error: 'Failed to process unsubscribe' }, 500)
   }
 

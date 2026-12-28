@@ -151,7 +151,7 @@ Deno.serve(async (req) => {
 
   if (suppressionError) {
     console.error('Suppression check failed — refusing to send', {
-      error: suppressionError,
+      error: suppressionError.code,
     })
     return new Response(
       JSON.stringify({ error: 'Failed to verify suppression status' }),
@@ -194,7 +194,7 @@ Deno.serve(async (req) => {
 
   if (tokenLookupError) {
     console.error('Token lookup failed', {
-      error: tokenLookupError,
+      error: tokenLookupError.code,
     })
     await supabase.from('email_send_log').insert({
       message_id: messageId,
@@ -227,7 +227,7 @@ Deno.serve(async (req) => {
 
     if (tokenError) {
       console.error('Failed to create unsubscribe token', {
-        error: tokenError,
+        error: tokenError.code,
       })
       await supabase.from('email_send_log').insert({
         message_id: messageId,
@@ -255,7 +255,7 @@ Deno.serve(async (req) => {
 
     if (reReadError || !storedToken) {
       console.error('Failed to read back unsubscribe token after upsert', {
-        error: reReadError,
+        error: reReadError.code,
       })
       await supabase.from('email_send_log').insert({
         message_id: messageId,
@@ -341,7 +341,7 @@ Deno.serve(async (req) => {
 
   if (enqueueError) {
     console.error('Failed to enqueue email', {
-      error: enqueueError,
+      error: enqueueError.code,
       templateName,
     })
 

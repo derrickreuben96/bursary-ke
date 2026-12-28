@@ -25,7 +25,7 @@ const BursaryAssistantSchema = z.object({
     // Instructions for the assistant are set on the server and nowhere else.
     role: z.enum(['user', 'assistant']),
     content: z.string().max(2000),
-  })).min(1).max(40),
+  })).max(50),
   type: z.enum(['faq', 'form']).optional().default('faq'),
 });
 
@@ -102,7 +102,6 @@ Deno.serve(async (req) => {
           ...messages,
         ],
         stream: true,
-        max_tokens: 800,
       }),
     });
 
