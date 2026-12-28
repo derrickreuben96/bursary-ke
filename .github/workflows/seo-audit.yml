@@ -20,7 +20,7 @@ jobs:
           set -e
           RESPONSE=$(curl -s -w "\n%{http_code}" -X POST \
             "$SUPABASE_URL/functions/v1/seo-audit" \
-            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer ${{ secrets.LOVABLE_CRON_SECRET }}" \
             -H "apikey: $SUPABASE_ANON_KEY" \
             -H "Content-Type: application/json" \
             -d '{"url":"https://www.bursaryke.xyz/","source":"github_actions"}')

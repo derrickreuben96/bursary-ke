@@ -50,7 +50,7 @@ describe("Track page — tracking number validation & stage rendering", () => {
     await user.click(screen.getByRole("button", { name: /track/i }));
 
     expect(
-      await screen.findByText(/Invalid format/i)
+      await screen.findByText(/Enter a tracking number/i)
     ).toBeInTheDocument();
     expect(invokeMock).not.toHaveBeenCalled();
   });
