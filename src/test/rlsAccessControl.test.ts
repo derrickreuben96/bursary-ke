@@ -157,8 +157,7 @@ describe.skipIf(!hasEnv)("RLS — anon access control", () => {
     expect([400, 401, 403]).toContain(status);
   }, 15_000);
 
-  // Pending owner approval: publish signed-upload clients before retiring the legacy INSERT policy.
-  it.skip("direct upload into a temp folder is denied after the legacy write rule is retired", async () => {
+  it("direct upload into a temp folder is denied after the legacy write rule is retired", async () => {
     const status = await uploadViaRest(`temp-${Date.now()}/probe-${Math.random().toString(36).slice(2)}.txt`);
     expect([400, 401, 403]).toContain(status);
   }, 15_000);

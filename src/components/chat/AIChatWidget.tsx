@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAIChat } from "@/hooks/useAIChat";
+import { useAuth } from "@/hooks/useAuth";
 import { MessageCircle, Send, X, Loader2, Bot, User, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -27,6 +28,7 @@ export function AIChatWidget({
   const [isOpen, setIsOpen] = useState(embedded);
   const [input, setInput] = useState("");
   const { messages, isLoading, error, sendMessage, clearMessages } = useAIChat(type);
+  const { user } = useAuth();
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -55,6 +57,9 @@ export function AIChatWidget({
     setIsOpen(false);
     clearMessages();
   };
+
+  // AI help is only offered to signed-in accounts.
+  if (!user) return null;
 
   if (!embedded && !isOpen) {
     return (

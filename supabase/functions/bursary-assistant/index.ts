@@ -1,5 +1,6 @@
 // Using modern Deno.serve API
 import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { 
   checkRateLimit, 
   getClientIp, 
@@ -66,6 +67,23 @@ Deno.serve(async (req) => {
   }
 
   try {
+    // AI help is paid for by the project, so only signed-in accounts may use it.
+    // The public (anon) key is not a user session and is rejected here.
+    const token = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
+    const authClient = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_ANON_KEY")!,
+    );
+    const { data: userData, error: userError } = token
+      ? await authClient.auth.getUser(token)
+      : { data: { user: null }, error: null };
+    if (userError || !userData?.user) {
+      return new Response(
+        JSON.stringify({ error: "Sign in to use AI help." }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
     // Parse and validate input
     const rawBody = await req.json();
     const parseResult = BursaryAssistantSchema.safeParse(rawBody);

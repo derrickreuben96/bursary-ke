@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAIChat } from "@/hooks/useAIChat";
+import { useAuth } from "@/hooks/useAuth";
 import { HelpCircle, Send, Loader2, Bot, User, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -21,6 +22,7 @@ interface FormAssistantProps {
 export function FormAssistant({ context = "" }: FormAssistantProps) {
   const [input, setInput] = useState("");
   const { messages, isLoading, error, sendMessage, clearMessages } = useAIChat("form");
+  const { user } = useAuth();
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,6 +42,9 @@ export function FormAssistant({ context = "" }: FormAssistantProps) {
     "How is poverty score calculated?",
     "What phone format should I use?",
   ];
+
+  // AI help is only offered to signed-in accounts.
+  if (!user) return null;
 
   return (
     <Sheet onOpenChange={(open) => !open && clearMessages()}>

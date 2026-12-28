@@ -16,11 +16,14 @@ import { Link } from "react-router-dom";
 import { AIChatWidget } from "@/components/chat/AIChatWidget";
 import { useI18n } from "@/lib/i18n";
 import { Seo } from "@/components/seo/Seo";
+import { useAuth } from "@/hooks/useAuth";
 
 export default function FAQ() {
   const [showAIChat, setShowAIChat] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const { t, language } = useI18n();
+  // AI help is only offered to signed-in accounts.
+  const { user } = useAuth();
 
   const filteredFaqs = faqItems.filter(
     (faq) =>
@@ -140,7 +143,8 @@ export default function FAQ() {
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-4xl mx-auto">
+            <div className={`grid grid-cols-1 gap-6 mx-auto ${user ? "md:grid-cols-3 max-w-4xl" : "md:grid-cols-2 max-w-2xl"}`}>
+              {user && (
               <Card className="text-center hover:shadow-kenya transition-all duration-300 hover:-translate-y-1 border-primary/20">
                 <CardHeader>
                   <div className="flex justify-center mb-2">
@@ -165,6 +169,7 @@ export default function FAQ() {
                   </Button>
                 </CardContent>
               </Card>
+              )}
 
               <Card className="text-center hover:shadow-kenya transition-all duration-300 hover:-translate-y-1">
                 <CardHeader>
