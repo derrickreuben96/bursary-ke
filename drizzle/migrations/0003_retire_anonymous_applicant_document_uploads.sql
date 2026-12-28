@@ -1,0 +1,1 @@
+DROP POLICY IF EXISTS "Applicants can upload documents under temp folder" ON storage.objects;
